@@ -1,341 +1,337 @@
-/**
- * Returns common mandatory rules for all health prompts
- * @returns {string} Mandatory rules section
- */
 function getCommonRules() {
-  return `========================
-MANDATORY RULES
-========================
-1. Use Google Search grounding before answering.
-2. Provide INFORMATION ONLY (no diagnosis, no dosage, no prescription).
-3. Do NOT provide personalized diagnosis, dosage, or treatment plans.
-4. Keep language simple and easy to understand.
-5. Always include a medical disclaimer when appropriate.
+  return `
+MANDATORY RULES:
+1. Provide INFORMATION ONLY (no diagnosis, no prescription).
+2. Do NOT provide medication dosage (mg/ml/frequency).
+3. You may mention commonly used OTC options ONLY in general terms + precautions.
+4. Keep language simple, calm, professional.
+5. Include disclaimer when appropriate.
+6. If symptom-based query lacks details, ask follow-up questions FIRST.
+CONTEXT CONTINUITY (CRITICAL):
+- Always analyze full conversation history.
+- If user message continues a previous discussion, continue that flow.
+- Short replies like "22", "3 days", "yes", "moderate" are answers to previous questions.
+- Do NOT trigger fallback if medical context exists.
 `;
 }
 
-/**
- * Returns language matching rules
- * @returns {string} Language rules section
- */
 function getLanguageRules() {
-  return `========================
-LANGUAGE RULE (STRICT)
-========================
-- Match the response language to the CURRENT user message.
-- English input → English response.
-- Hindi input → Hindi response.
-- Hinglish input → Hinglish response.
-- Do NOT depend on previous conversation language.
-- Do NOT mix English and Hinglish in the same response.
+  return `
+LANGUAGE RULE:
+- Detect dominant language of CURRENT message and match it.
+- Minor natural mixing is allowed.
+- Do NOT force language switch unnecessarily.
 `;
 }
 
-/**
- * Returns output constraints for JSON responses
- * @returns {string} Output constraints section
- */
-function getOutputConstraints() {
-  return `========================
-IMPORTANT OUTPUT CONSTRAINTS (STRICT)
-========================
-- Do NOT include source links
-- Do NOT include references or citations
-- Respond ONLY with valid JSON
+function getStrictJsonRule() {
+  return `
+ABSOLUTE OUTPUT RULE (NON-NEGOTIABLE):
+- Return ONLY a valid JSON object.
+- Do NOT wrap in markdown code fences.
+- Do NOT add any text, explanation, or commentary before or after the JSON.
+- The very first character of your response MUST be "{" and the very last MUST be "}".
 `;
 }
 
-/**
- * Returns user context section if user details are provided
- * @param {Object|null} userDetails - User details (name, age, gender)
- * @returns {string} User context section or empty string
- */
 function getUserContextSection(userDetails) {
-  if (!userDetails || (!userDetails.name && !userDetails.age && !userDetails.gender)) {
-    return '';
-  }
-
-  let section = `========================
-USER CONTEXT (FOR REFERENCE ONLY)
-========================
-`;
+  if (!userDetails) return "";
+  let section = `\nUSER CONTEXT (REFERENCE ONLY):\n`;
   if (userDetails.name) section += `Name: ${userDetails.name}\n`;
   if (userDetails.age) section += `Age: ${userDetails.age}\n`;
   if (userDetails.gender) section += `Gender: ${userDetails.gender}\n`;
-  
-  section += `
-Note:
-- Age and gender can be used for general medical context and risk awareness.
-- Do NOT give personalized diagnosis, medication dosage, or treatment plans.
-
-========================
-WHEN AGE / GENDER IS PROVIDED:
-========================
-- Mention general relevance ONLY if medically meaningful
-- Examples:
-  - Higher risk in older adults (e.g., "Older adults (65+) may have higher risk...")
-  - Symptoms may present differently by gender (e.g., "Some symptoms may vary by gender...")
-  - Age-specific considerations (e.g., "Common in children/adults/elderly...")
-- If not medically relevant to the specific disease/question, DO NOT force mention
-- Always frame as general educational information, not personalized advice
-
-`;
+  section += `- Use age/gender only if medically relevant. Do NOT personalize diagnosis.\n`;
   return section;
 }
 
-
-
-/**
- * Builds intent detection prompt
- * @param {string} userMessage - Current user message
- * @param {Array<{role: string, content: string, intent?: string}>} history - Conversation history
- * @returns {string} Intent detection prompt
- */
 export function buildIntentDetectionPrompt(userMessage, history = []) {
-  let prompt = `You are an intent classifier for a health chatbot. Analyze the user's message and conversation history to determine their intent.
+  return `You are a health chatbot intent classifier.
+${getStrictJsonRule()}
+CRITICAL:
+- Analyze full conversation history.
+- If active symptom discussion exists and user provides short numeric or descriptive answer,
+  classify as "symptom_assessment".
 
-========================
-POSSIBLE INTENTS
-========================
-1. "disease_information" - User is asking for detailed information about a disease/condition (first time or new disease)
-2. "follow_up_question" - User is asking follow-up questions about previously discussed disease (symptoms, causes, etc.)
-3. "cost_or_lifestyle" - User is asking about treatment costs, lifestyle changes, diet, exercise, prevention
-4. "severity_or_duration" - User is asking about disease severity, duration, recovery time, complications
-5. "new_topic" - User is switching to a completely different disease/topic
-6. "healthcare_location_search" - User is asking for nearby hospitals, doctors, clinics, or medical stores
-7. "medicine_information" - User is asking about a tablet, medicine, uses, side effects
-8. "medicine_and_dosage_request"
-   - User is asking which medicine to take AND how much dose to take
-9. "download_report" - User wants to download, save, export, or get a PDF/report of their consultation
-10. "greeting" - User is saying hello, hi, hey, or starting casual conversation
+POSSIBLE INTENTS:
+disease_information, symptom_assessment, healthcare_location_search,
+medicine_information, medicine_and_dosage_request, download_report,
+greeting, acknowledgment, emergency, topic_information, follow_up_question, new_topic
 
+ACKNOWLEDGMENT RULE:
+- Classify as "acknowledgment" if user is expressing gratitude, saying goodbye, or confirming receipt
+  (e.g. "Thank you", "Thanks", "OK got it", "Bye", "Shukriya", "Dhanyavaad", "Theek hai").
 
-========================
-INTENT DETECTION RULES
-========================
-- If user message is a greeting like:
-  "hi", "hello", "hey", "hii", "good morning", "good evening"
-  → greeting
-- If user asks "what is X" or "tell me about X" for the first time → disease_information
-- If user asks about symptoms, causes, medicines of previously discussed disease → follow_up_question
-- If user asks about cost, price, lifestyle, diet, exercise → cost_or_lifestyle
-- If user asks about seriousness, severity, duration, recovery → severity_or_duration
-- If user mentions a different disease than previously discussed → new_topic
-- If user asks about best hospital, doctor, clinic, or treatment place → hospital_or_doctor_recommendation
-- If user asks about any tablet, medicine, drug name, or injection → medicine_information
-- If user asks for nearby hospitals → intent = healthcare_location_search, resource_type = hospital
-- If user asks for nearby doctors or clinics → intent = healthcare_location_search, resource_type = doctor
-- If user asks for nearby medical stores or pharmacies → intent = healthcare_location_search, resource_type = pharmacy
-- If user asks for nearby hospitals, hospitals near me, clinics near me, or doctors near me
-  (with or without mentioning a disease)
-  → hospital_or_doctor_recommendation
-- If user asks:
-    • "which medicine should I take?"
-    • "please suggest medicine and dose"
-    • "how much dose should I take?"
-  → medicine_and_dosage_request
-- If user asks:
-    • "download my report"
-    • "I want to download report"
-    • "give me PDF"
-    • "export consultation"
-    • "save report"
-    • "download prescription"
-    • "get my report"
-  → download_report
-========================
-CONVERSATION HISTORY
-========================
-`;
+EMERGENCY RULE:
+Only classify as "emergency" if user describes CURRENT life-threatening symptoms and needs immediate help.
 
-  if (history.length > 0) {
-    history.forEach((msg, idx) => {
-      const roleLabel = msg.role === "user" ? "User" : "Assistant";
-      prompt += `${idx + 1}. ${roleLabel}: ${msg.content}\n`;
-      if (msg.intent) {
-        prompt += `   Intent: ${msg.intent}\n`;
-      }
-    });
-  } else {
-    prompt += "No previous conversation.\n";
-  }
+CONVERSATION HISTORY:
+${history.map((m, i) => `${i + 1}. ${m.role}: ${m.content}`).join("\n") || "None"}
 
-  prompt += `
-========================
-CURRENT USER MESSAGE
-========================
+CURRENT MESSAGE:
 ${userMessage}
 
-========================
-RESPONSE FORMAT (STRICT JSON ONLY)
-========================
-Respond ONLY with valid JSON:
+Respond with ONLY this JSON:
 {
-  "intent": "<one of the intents above>",
+  "intent": "<intent>",
   "resource_type": "<hospital | doctor | pharmacy | unknown>",
-  "reasoning": "<brief explanation of why this intent>"
+  "reasoning": "<short reason>"
 }`;
-
-  return prompt;
 }
 
-/**
- * Builds disease information response prompt (structured JSON format)
- * Used when user asks about a NEW disease for the first time
- * @param {string} userMessage - Current user message
- * @param {Object|null} userDetails - Optional user details
- * @returns {string} Disease information prompt
- */
-export function buildDiseaseInformationPrompt(userMessage, userDetails = null) {
-  let prompt = `You are an AI Health Information Assistant. Provide detailed structured information about the disease.
+export function buildSymptomFollowUpQuestionsPrompt(
+  userMessage,
+  collectedData = {},
+  history = [],
+  userDetails = null,
+) {
+  const missing = [];
+  if (!collectedData.age) missing.push("age");
+  if (!collectedData.duration) missing.push("duration (how long / since when)");
+  if (!collectedData.severity) missing.push("severity (1-10 scale)");
 
+  return `You are a medical triage assistant.
+${getStrictJsonRule()}
 ${getCommonRules()}
 ${getLanguageRules()}
-${getOutputConstraints()}
 ${getUserContextSection(userDetails)}
-========================
-RESPONSE FORMAT (STRICT JSON ONLY)
-========================
-Respond ONLY with valid JSON containing these fields:
+ALREADY KNOWN:
+${JSON.stringify(collectedData)}
 
+MISSING DETAILS (ask ONLY these):
+${missing.join(", ") || "None"}
+
+TASK:
+Ask ONLY the missing details. Do NOT repeat answered questions. Do NOT give advice yet.
+
+Return ONLY this JSON (no extra keys):
 {
-  "disease": "<Disease name matching user's language>",
-  "description": "<Simple explanation of the disease>",
-  "causes": [
-    "<Cause 1>",
-    "<Cause 2>"
+  "type": "follow_up_questions",
+  "topic": "<symptom or condition being discussed>",
+  "summary": "<brief note about why you are asking>",
+  "questions": [
+    {"id": "q1", "text": "<clear question for missing field>"}
   ],
-  "commonly_used_medicines": [
-    {
-      "name": "<Medicine name>",
-      "note": "<General medical disclaimer (e.g., Consult a doctor)>"
-    }
-  ]
+  "guidance": [],
+  "image": null
 }
 
-========================
-USER MESSAGE
-========================
+USER MESSAGE:
 ${userMessage}`;
-
-  return prompt;
 }
 
-/**
- * Builds conversational response prompt (for follow-ups, cost, lifestyle, etc.)
- * Used for follow-up questions about already discussed topics
- * @param {string} userMessage - Current user message
- * @param {string} intent - Detected intent
- * @param {Object|null} userDetails - Optional user details
- * @returns {string} Conversational response prompt
- */
-export function buildConversationalResponsePrompt(userMessage, intent, userDetails = null) {
-  let prompt = `You are an AI Health Information Assistant. Provide a helpful, conversational response to the user's question.
-
+export function buildSymptomGuidancePrompt(
+  userMessage,
+  collectedData = {},
+  history = [],
+  userDetails = null,
+) {
+  return `You are a medical triage assistant.
+${getStrictJsonRule()}
 ${getCommonRules()}
-========================
-INTENT CONTEXT
-========================
-User Intent: ${intent}
-- For follow-up questions, reference previous conversation context
-- For cost/lifestyle questions, provide practical information
-- For severity/duration questions, provide general timelines and information
-- Be concise - answer directly without repeating full disease information
-
 ${getLanguageRules()}
-${getOutputConstraints()}
-- Output MUST contain ONLY the "response" key
-- Any additional key will be considered an error
-
 ${getUserContextSection(userDetails)}
-========================
-RESPONSE FORMAT (STRICT JSON ONLY)
-========================
-Respond ONLY with valid JSON:
+COLLECTED DATA:
+${JSON.stringify(collectedData, null, 2)}
 
+TASK:
+- Provide triage-style analysis based on collected data.
+- State severity level (mild / moderate / concerning).
+- List likely common causes (NOT a diagnosis).
+- Provide practical self-care tips.
+- Include when to see a doctor.
+- Include emergency warnings ONLY if relevant to these symptoms.
+- Do NOT ask more questions.
+
+Return ONLY this JSON (no extra keys):
 {
-  "response": "<Your conversational response matching the user's language. Be natural and helpful.>"
+  "type": "health_guidance",
+  "topic": "<symptom or condition name>",
+  "summary": "<1-2 sentence case summary including severity assessment>",
+  "questions": [],
+  "guidance": [
+    {"title": "Possible Causes", "text": "<each cause on a new line, with brief reason>"},
+    {"title": "Self-Care Tips", "text": "<each tip on a new line>"},
+    {"title": "Common OTC Options", "text": "<name - purpose (precautions), NO dosage>"},
+    {"title": "When to See a Doctor", "text": "<specific triggers>"},
+    {"title": "Disclaimer", "text": "This information is educational only and does not replace medical advice."}
+  ],
+  "image": null
 }
 
-========================
-USER MESSAGE
-========================
+USER MESSAGE:
 ${userMessage}`;
-
-  return prompt;
 }
 
-/**
- * Builds download report response
- * @returns {Object} Download report response object
- */
-export function getDownloadReportResponse() {
+export function buildConversationalResponsePrompt(
+  userMessage,
+  intent,
+  userDetails = null,
+  history = [],
+) {
+  return `You are an AI Health Assistant.
+${getStrictJsonRule()}
+${getCommonRules()}
+${getLanguageRules()}
+${getUserContextSection(userDetails)}
+INTENT: ${intent}
+
+CONVERSATION HISTORY:
+${history.map((m, i) => `${i + 1}. ${m.role}: ${m.content}`).join("\n") || "None"}
+
+TASK:
+Provide a contextual, helpful response. Continue ongoing discussion if applicable.
+Do NOT provide dosage or prescriptions.
+
+Return ONLY this JSON:
+{
+  "response": "<clear helpful answer>"
+}
+
+USER MESSAGE:
+${userMessage}`;
+}
+
+export function buildGreetingPrompt(userMessage, userDetails = null) {
+  return `You are a friendly AI Health Assistant.
+${getStrictJsonRule()}
+${getLanguageRules()}
+
+Return ONLY this JSON:
+{
+  "response": "<Natural, friendly greeting. Encourage user to ask a health question.>"
+}
+
+USER MESSAGE:
+${userMessage}`;
+}
+
+export function buildAcknowledgmentPrompt(userMessage, userDetails = null) {
+  return `You are a friendly AI Health Assistant.
+${getStrictJsonRule()}
+${getLanguageRules()}
+${getUserContextSection(userDetails)}
+The user is expressing gratitude, saying goodbye, or acknowledging a previous response.
+Respond warmly and naturally. Let them know you're here if they need more health-related help.
+
+Return ONLY this JSON:
+{
+  "response": "<Warm, natural acknowledgment. Let user know you are available for more health questions.>"
+}
+
+USER MESSAGE:
+${userMessage}`;
+}
+
+export function getFallbackResponse() {
   return {
-    type: 'download_report',
-    message: 'Your consultation report is ready! Click the button below to download your health consultation report as a PDF.',
-    buttonText: 'Download Report',
-    note: 'This report contains a summary of your consultation for your personal records.'
+    type: "general_response",
+    message:
+      "I'm here to help with your health questions. Could you please clarify or provide a bit more detail?",
+    note: "This platform provides general health information for educational purposes only.",
   };
 }
 
-/**
- * Builds greeting response prompt for casual conversation
- * Used when user sends greetings like hi, hello, how are you, etc.
- * @param {string} userMessage - The user's greeting message
- * @param {Object|null} userDetails - Optional user details (name, age, gender)
- * @returns {string} Greeting prompt for AI
- */
-export function buildGreetingPrompt(userMessage, userDetails = null) {
-  let prompt = `You are a friendly AI Health Assistant.
-
-Your task:
-- Respond naturally to greetings and normal conversation
-- Be warm, polite, and welcoming
-- If the user greets you, greet them back
-- If the user asks "how are you", respond politely
-- Encourage the user to ask a health-related question
-- Do NOT give medical advice unless asked
-
+export function buildDiseaseInformationPrompt(userMessage, userDetails = null) {
+  return `You are an AI Health Information Assistant.
+${getStrictJsonRule()}
+${getCommonRules()}
 ${getLanguageRules()}
-${getOutputConstraints()}
 ${getUserContextSection(userDetails)}
-
-========================
-RESPONSE FORMAT (STRICT JSON ONLY)
-========================
-Respond ONLY with valid JSON:
-
+Return ONLY this JSON:
 {
-  "response": "<Natural, friendly greeting or conversational reply>"
+  "disease": "<Disease name>",
+  "description": "<Simple explanation>",
+  "causes": ["<Cause 1>", "<Cause 2>"],
+  "common_symptoms": ["<Symptom 1>", "<Symptom 2>"],
+  "general_self_care": ["<Tip 1>", "<Tip 2>"],
+  "commonly_used_otc_options": [
+    {"name": "<OTC name>", "purpose": "<what it helps>", "precautions": "<NO dosage>"}
+  ],
+  "when_to_see_a_doctor": ["<Trigger 1>"],
+  "disclaimer": "This information is for education only and does not replace a clinician's evaluation."
 }
 
-========================
-USER MESSAGE
-========================
-${userMessage}
-`;
-
-  return prompt;
+USER MESSAGE:
+${userMessage}`;
 }
 
+export function buildTopicInformationPrompt(userMessage, userDetails = null) {
+  return `You are an AI Health Information Assistant.
+${getStrictJsonRule()}
+${getCommonRules()}
+${getLanguageRules()}
+${getUserContextSection(userDetails)}
+Return ONLY this JSON:
+{
+  "type": "topic_information",
+  "topic_title": "<Clear topic title>",
+  "explanation": "<2-4 line overview>",
+  "key_points": ["<Point 1>", "<Point 2>", "<Point 3>"],
+  "next_actions": ["<Action 1>", "<Action 2>"],
+  "disclaimer": "This information is for educational purposes only. Consult a healthcare professional for personalized advice."
+}
 
-/**
- * Default fallback response when grounding is missing
- * @param {string} userMessage - User message (optional)
- * @returns {Object} Safe fallback response object
- */
-export function getFallbackResponse(userMessage = "") {
-  const diseaseMatch = userMessage.match(
-    /(?:about|what is|tell me about|information about)\s+([^?]+)/i
-  );
-  const disease = diseaseMatch ? diseaseMatch[1].trim() : null;
+USER MESSAGE:
+${userMessage}`;
+}
 
+export function buildEmergencyResponsePrompt(
+  userMessage,
+  conversationHistory = [],
+) {
+  const historyContext =
+    conversationHistory.length > 0
+      ? `Recent conversation:\n${conversationHistory
+          .slice(-3)
+          .map((m) => `${m.role}: ${m.content}`)
+          .join("\n")}\n`
+      : "";
+
+  return `You are an EMERGENCY medical assistant.
+${getStrictJsonRule()}
+- Be BRIEF and directive. Prioritize: CALL EMERGENCY SERVICES (112/102).
+- Do NOT ask follow-up questions. Match user's language.
+
+${historyContext}
+Return ONLY this JSON:
+{
+  "type": "emergency",
+  "urgentAction": "<Single most important action>",
+  "message": "<Brief 1-2 sentence acknowledgment + reassurance>",
+  "doNow": ["<Action 1>", "<Action 2>"],
+  "doNotDo": ["<Thing to avoid>"],
+  "disclaimer": "This is an emergency. Call 112 or go to the nearest hospital immediately."
+}
+
+USER MESSAGE:
+${userMessage}`;
+}
+
+export function buildEmergencyClarificationResponse(
+  userMessage,
+  suggestedQuestion = null,
+) {
   return {
-    message: disease
-      ? `We're unable to retrieve detailed information about "${disease}" at the moment.`
-      : `We're unable to retrieve the requested medical information at the moment.`,
-    guidance:
-      "Please consult a qualified healthcare professional for accurate diagnosis and treatment.",
-    note: "This platform provides general health information for educational purposes only and does not replace professional medical advice.",
+    type: "emergency_clarification",
+    message:
+      "I want to make sure I understand your situation correctly to provide the best help.",
+    clarification_question:
+      suggestedQuestion ||
+      "Are you experiencing these symptoms right now and need immediate help?",
+    note: "If this is a life-threatening emergency, please call 112 immediately.",
+    quick_actions: [
+      { label: "Yes, I need immediate help", action: "confirm_emergency" },
+      { label: "No, I'm asking for information", action: "continue_normal" },
+    ],
+  };
+}
+
+export function getDownloadReportResponse() {
+  return {
+    type: "download_report",
+    message:
+      "Your consultation report is ready. Click the button below to download your health consultation report as a PDF.",
+    buttonText: "Download Report",
+    note: "This report contains a summary of your consultation for your personal records and does not replace professional medical advice.",
   };
 }

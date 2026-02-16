@@ -1,151 +1,82 @@
 import { processChatRequest } from '../services/chat.service.js';
 import { validateChatRequest, normalizeUserInput } from '../utils/validators.js';
 import { config } from '../utils/config.js';
-import { logInfo, logError, logWarn } from '../utils/logger.js';
-import { routeHandler } from '../utils/errorHandler.js';
-import { 
-  getAllConversations, 
-  getConversationWithMessages,
-  deleteConversation 
-} from '../db/models/conversation.model.js';
+import { logInfo, logWarn } from '../utils/logger.js';
+import { routeHandler, AppError, HttpStatus } from '../utils/errorHandler.js';
+import { getAllConversations, getConversationWithMessages, deleteConversation } from '../db/database.js';
 
-
-
-/**
- * Handles POST /chat endpoint
- * @param {Object} req - Express request object
- * @param {Object} res - Express response object
- */
 export const handleChatRequest = routeHandler(async (req, res) => {
   logInfo('Chat request received', { 
     method: req.method,
-    path: req.path,
     hasConversationId: !!req.body.conversation_id 
   });
 
-  // Validate API key
   if (!config.geminiApiKey) {
-    logError('GEMINI_API_KEY not configured');
-    return res.status(500).json({
-      error: 'GEMINI_API_KEY environment variable is not set',
-      code: 'CONFIG_ERROR'
-    });
+    throw new AppError('GEMINI_API_KEY environment variable is not set', HttpStatus.INTERNAL_ERROR, 'CONFIG_ERROR');
   }
 
-  // Validate input
   const validation = validateChatRequest(req.body);
   if (!validation.valid) {
-    logWarn('Invalid chat request', { error: validation.error, body: req.body });
-    return res.status(400).json({
-      error: validation.error,
-      code: 'VALIDATION_ERROR'
-    });
+    logWarn('Invalid chat request', { error: validation.error });
+    throw new AppError(validation.error, HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR');
   }
 
-  // Normalize user input
   const { message, conversation_id, userDetails, location } = normalizeUserInput(req.body);
-
-  // Process chat request
   const result = await processChatRequest(message, conversation_id, userDetails, location);
 
-  logInfo('Chat request completed successfully', { 
+  logInfo('Chat request completed', { 
     conversationId: result.conversation_id,
     disease: result.response.disease 
   });
 
-  res.status(200).json({
+  res.json({
+    success: true,
     conversation_id: result.conversation_id,
     response: result.response
   });
 });
 
-/**
- * Handles GET /conversations endpoint - Get all conversations
- * @param {Object} req - Express request object
- * @param {Object} res - Express response object
- */
 export const handleGetConversations = routeHandler(async (req, res) => {
-  logInfo('Get conversations request received');
-  
-  const limit = parseInt(req.query.limit) || 50;
+  const limit = Math.min(parseInt(req.query.limit) || 50, 100);
   const conversations = await getAllConversations(limit);
   
-  logInfo('Conversations fetched successfully', { count: conversations.length });
+  logInfo('Conversations fetched', { count: conversations.length });
   
-  res.status(200).json({
-    conversations
-  });
+  res.json({ success: true, conversations });
 });
 
-/**
- * Handles GET /conversations/:id endpoint - Get a specific conversation with messages
- * @param {Object} req - Express request object
- * @param {Object} res - Express response object
- */
 export const handleGetConversation = routeHandler(async (req, res) => {
   const { id } = req.params;
-  logInfo('Get conversation request received', { conversationId: id });
   
   if (!id) {
-    logWarn('Missing conversation ID');
-    return res.status(400).json({
-      error: 'Conversation ID is required',
-      code: 'VALIDATION_ERROR'
-    });
+    throw new AppError('Conversation ID is required', HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR');
   }
   
   const conversation = await getConversationWithMessages(id);
   
   if (!conversation) {
-    logWarn('Conversation not found', { conversationId: id });
-    return res.status(404).json({
-      error: 'Conversation not found',
-      code: 'NOT_FOUND'
-    });
+    throw new AppError('Conversation not found', HttpStatus.NOT_FOUND, 'NOT_FOUND');
   }
   
-  logInfo('Conversation fetched successfully', { 
-    conversationId: id,
-    messageCount: conversation.messages.length 
-  });
+  logInfo('Conversation fetched', { conversationId: id, messageCount: conversation.messages.length });
   
-  res.status(200).json({
-    conversation
-  });
+  res.json({ success: true, conversation });
 });
 
-/**
- * Handles DELETE /conversations/:id endpoint - Delete a conversation
- * @param {Object} req - Express request object
- * @param {Object} res - Express response object
- */
 export const handleDeleteConversation = routeHandler(async (req, res) => {
   const { id } = req.params;
-  logInfo('Delete conversation request received', { conversationId: id });
   
   if (!id) {
-    logWarn('Missing conversation ID');
-    return res.status(400).json({
-      error: 'Conversation ID is required',
-      code: 'VALIDATION_ERROR'
-    });
+    throw new AppError('Conversation ID is required', HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR');
   }
   
   const deleted = await deleteConversation(id);
   
   if (!deleted) {
-    logWarn('Conversation not found for deletion', { conversationId: id });
-    return res.status(404).json({
-      error: 'Conversation not found',
-      code: 'NOT_FOUND'
-    });
+    throw new AppError('Conversation not found', HttpStatus.NOT_FOUND, 'NOT_FOUND');
   }
   
-  logInfo('Conversation deleted successfully', { conversationId: id });
+  logInfo('Conversation deleted', { conversationId: id });
   
-  res.status(200).json({
-    success: true,
-    message: 'Conversation deleted successfully'
-  });
+  res.json({ success: true, message: 'Conversation deleted successfully' });
 });
-

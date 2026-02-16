@@ -1,92 +1,124 @@
-import { useState, useCallback, Suspense } from 'react';
-import Header from './components/Header';
-import ChatWrapper from './components/ChatWrapper';
-import Sidebar from './components/Sidebar';
-import { getConversations } from './utils/api';
+'use client';
 
-let conversationsPromise = null;
-function getConversationsPromise() {
-  if (!conversationsPromise) {
-    conversationsPromise = getConversations();
-  }
-  return conversationsPromise;
-}
+import { useState, useCallback, lazy, Suspense } from 'react';
+import { ThemeProvider, CssBaseline, Box, styled, CircularProgress } from '@mui/material';
+import theme from './theme';
+import IconSidebar from './components/IconSidebar';
+import TopicsPanel from './components/TopicsPanel';
+import HistoryPanel from './components/HistoryPanel';
+import ResizablePanel from './components/shared/ResizablePanel';
+import ChatSection from './components/ChatSection';
+import { useApp } from './hooks/useApp';
+import { UserDetailsProvider } from './context';
 
-function SidebarLoading({ isOpen, onClose }) {
-  return (
-    <>
-      {isOpen && <div className="sidebar-overlay" onClick={onClose} />}
-      <aside className={`sidebar ${isOpen ? 'open' : ''}`}>
-        <div className="sidebar-header">
-          <button className="new-chat-button" disabled>
-            <span className="new-chat-icon">+</span>
-            <span>New Chat</span>
-          </button>
-          <button className="sidebar-close" onClick={onClose}>✕</button>
-        </div>
-        <div className="sidebar-content">
-          <div className="sidebar-loading">
-            <span>Loading...</span>
-          </div>
-        </div>
-      </aside>
-    </>
-  );
-}
+const ReportAnalyzerPage = lazy(() => import('./components/ReportAnalyzer/ReportAnalyzerPage'));
+const SettingsModal = lazy(() => import('./components/SettingsModal'));
 
-/**
- * Main App Component
- */
+const AppContainer = styled(Box)({
+  display: 'flex',
+  height: '100vh',
+  width: '100vw',
+  overflow: 'hidden',
+  backgroundColor: '#F5F0E8',
+});
+
+const LoadingFallback = () => (
+  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1 }}>
+    <CircularProgress size={32} sx={{ color: '#6B8F71' }} />
+  </Box>
+);
+
 export default function App() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [selectedConversationId, setSelectedConversationId] = useState(null);
-  const [chatKey, setChatKey] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const handleToggleSidebar = useCallback(() => {
-    setSidebarOpen(prev => !prev);
+  const {
+    activeNav,
+    selectedTopicId,
+    selectedConversationId,
+    pendingMessage,
+    chatKey,
+    handleNavChange,
+    handleTopicSelect,
+    handleTopicMessage,
+    handleSelectConversation,
+  } = useApp();
+
+  const handleSettingsClick = useCallback(() => {
+    setSettingsOpen(true);
   }, []);
 
-  const handleCloseSidebar = useCallback(() => {
-    setSidebarOpen(false);
-  }, []);
+  const handleBackFromReportAnalyzer = () => {
+    handleNavChange('topics');
+  };
 
-  const handleSelectConversation = useCallback((conversationId) => {
-    setSelectedConversationId(conversationId);
-    setChatKey(prev => prev + 1);
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-      setSidebarOpen(false);
+  if (activeNav === 'report_analyzer') {
+    return (
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <UserDetailsProvider>
+          <AppContainer>
+            <IconSidebar
+              activeNav={activeNav}
+              onNavChange={handleNavChange}
+              onSettingsClick={handleSettingsClick}
+            />
+            <Suspense fallback={<LoadingFallback />}>
+              <ReportAnalyzerPage onBack={handleBackFromReportAnalyzer} />
+            </Suspense>
+          </AppContainer>
+          <Suspense fallback={null}>
+            <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+          </Suspense>
+        </UserDetailsProvider>
+      </ThemeProvider>
+    );
+  }
+
+  const renderPanel = () => {
+    switch (activeNav) {
+      case 'history':
+        return (
+          <HistoryPanel
+            selectedConversationId={selectedConversationId}
+            onSelectConversation={handleSelectConversation}
+          />
+        );
+      case 'topics':
+      default:
+        return (
+          <TopicsPanel
+            selectedTopic={selectedTopicId}
+            onTopicSelect={handleTopicSelect}
+            onTopicMessage={handleTopicMessage}
+          />
+        );
     }
-  }, []);
-
-  const handleNewChat = useCallback(() => {
-    setSelectedConversationId(null);
-    setChatKey(prev => prev + 1); 
-    conversationsPromise = null;
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-      setSidebarOpen(false);
-    }
-  }, []);
+  };
 
   return (
-    <div className={`app-container ${sidebarOpen ? 'sidebar-open' : ''}`}>
-      <Suspense fallback={<SidebarLoading isOpen={sidebarOpen} onClose={handleCloseSidebar} />}>
-        <Sidebar 
-          isOpen={sidebarOpen}
-          onClose={handleCloseSidebar}
-          onSelectConversation={handleSelectConversation}
-          onNewChat={handleNewChat}
-          currentConversationId={selectedConversationId}
-          conversationsPromise={getConversationsPromise()}
-        />
-      </Suspense>
-      <div className="main-content">
-        <Header onToggleSidebar={handleToggleSidebar} />
-        <ChatWrapper 
-          key={chatKey}
-          initialConversationId={selectedConversationId}
-        />
-      </div>
-    </div>
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      <UserDetailsProvider>
+        <AppContainer>
+          <IconSidebar
+            activeNav={activeNav}
+            onNavChange={handleNavChange}
+            onSettingsClick={handleSettingsClick}
+          />
+          <ResizablePanel>
+            {renderPanel()}
+          </ResizablePanel>
+          <ChatSection
+            key={chatKey}
+            initialConversationId={selectedConversationId}
+            topicMessage={pendingMessage}
+            onOpenSettings={handleSettingsClick}
+          />
+        </AppContainer>
+        <Suspense fallback={null}>
+          <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+        </Suspense>
+      </UserDetailsProvider>
+    </ThemeProvider>
   );
 }
-

@@ -1,111 +1,66 @@
-// Direct backend API URL
-const BACKEND_URL = typeof window !== 'undefined' 
-  ? (import.meta.env.VITE_BACKEND_URL || 'http://localhost:3001')
-  : (process.env.BACKEND_URL || 'http://localhost:3001');
+import { BACKEND_URL } from "../config";
 
-/**
- * Send message to API and get response
- */
-export async function sendMessage(userMessage, conversationId = null, location = null) {
-    const requestBody = {
-        disease: userMessage.trim(),
-    };
-    
-    if (conversationId) {
-        requestBody.conversation_id = conversationId;
-    }
-    // Include location if available
-    if(location){
-        requestBody.location = location;
-    }
-    
-    const response = await fetch(`${BACKEND_URL}/chat`, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(requestBody),
-    });
-    
-    if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
-    }
-    
-    const data = await response.json();
-    
-    if (!data.response) {
-        throw new Error('Invalid API response: missing response field');
-    }
-    
-    return {
-        response: data.response,
-        conversationId: data.conversation_id,
-    };
+const DEFAULT_HEADERS = {
+  "Content-Type": "application/json",
+};
+
+async function apiFetch(endpoint, options = {}) {
+  const response = await fetch(`${BACKEND_URL}${endpoint}`, {
+    headers: DEFAULT_HEADERS,
+    ...options,
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(
+      errorData.error || `HTTP error! status: ${response.status}`,
+    );
+  }
+
+  return response.json();
 }
 
-/**
- * Get all conversations for history sidebar
- * @param {number} limit - Maximum number of conversations to fetch
- * @returns {Promise<Array<{id: string, title: string, created_at: string}>>}
- */
-export async function getConversations(limit = 50) {
-    const response = await fetch(`${BACKEND_URL}/chat/conversations?limit=${limit}`, {
-        method: 'GET',
-        headers: {
-            'Content-Type': 'application/json',
-        },
-    });
-    
-    if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
-    }
-    
-    const data = await response.json();
-    return data.conversations || [];
+export async function sendMessage(
+  userMessage,
+  conversationId = null,
+  location = null,
+  signal = null,
+) {
+  const requestBody = {
+    disease: userMessage.trim(),
+    ...(conversationId && { conversation_id: conversationId }),
+    ...(location && { location }),
+  };
+
+  const data = await apiFetch("/chat", {
+    method: "POST",
+    body: JSON.stringify(requestBody),
+    ...(signal && { signal }),
+  });
+
+  if (!data.response) {
+    throw new Error("Invalid API response: missing response field");
+  }
+
+  return {
+    response: data.response,
+    conversation_id: data.conversation_id,
+  };
 }
 
-/**
- * Get a specific conversation with all messages
- * @param {string} conversationId - Conversation ID
- * @returns {Promise<{id: string, messages: Array, created_at: string}>}
- */
+export async function getConversations(limit = 100) {
+  const data = await apiFetch(`/chat/conversations?limit=${limit}`);
+  return data.conversations || [];
+}
+
 export async function getConversationById(conversationId) {
-    const response = await fetch(`${BACKEND_URL}/chat/conversations/${conversationId}`, {
-        method: 'GET',
-        headers: {
-            'Content-Type': 'application/json',
-        },
-    });
-    
-    if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
-    }
-    
-    const data = await response.json();
-    return data.conversation;
+  const data = await apiFetch(`/chat/conversations/${conversationId}`);
+  return data.conversation;
 }
 
-/**
- * Delete a conversation
- * @param {string} conversationId - Conversation ID
- * @returns {Promise<boolean>}
- */
 export async function deleteConversation(conversationId) {
-    const response = await fetch(`${BACKEND_URL}/chat/conversations/${conversationId}`, {
-        method: 'DELETE',
-        headers: {
-            'Content-Type': 'application/json',
-        },
-    });
-    
-    if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
-    }
-    
-    return true;
+  await apiFetch(`/chat/conversations/${conversationId}`, {
+    method: "DELETE",
+  });
+  return true;
 }
-

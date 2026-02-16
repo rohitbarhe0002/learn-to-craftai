@@ -4,85 +4,50 @@ import { config } from '../utils/config.js';
 
 const { task, prompt, apiKey, history, intent } = workerData;
 
-/**
- * Gemini Worker Thread
- * Processes Gemini API requests in isolation
- * Handles intent detection and response generation with Google Search grounding
- */
-
-/**
- * Processes Gemini API request with Google Search grounding
- * @returns {Promise<void>}
- */
 async function processGeminiRequest() {
   try {
     const genAI = new GoogleGenerativeAI(apiKey);
     const model = genAI.getGenerativeModel({ model: config.geminiModel });
 
-    if (task === 'detect_intent') {
-      const intentPrompt = prompt;
-      const response = await model.generateContent({
-        contents: [{ role: 'user', parts: [{ text: intentPrompt }] }],
-        tools: [{ google_search: {} }]
-      });
+    const contents = [];
 
-      const candidate = response.response.candidates[0];
-      if (!candidate || !candidate.content || !candidate.content.parts || candidate.content.parts.length === 0) {
-        throw new Error('No response from Gemini API for intent detection');
-      }
-
-      const text = candidate.content.parts[0].text;
-      parentPort.postMessage({ text, task: 'intent' });
-
-    } else if (task === 'generate_response') {
-      const responsePrompt = prompt;
-      const contents = [];
-
-      if (history && Array.isArray(history) && history.length > 0) {
-        history.forEach((msg) => {
-          contents.push({
-            role: msg.role === 'user' ? 'user' : 'model',
-            parts: [{ text: msg.content }]
-          });
+    if (task === 'generate_response' && Array.isArray(history) && history.length > 0) {
+      for (const msg of history) {
+        contents.push({
+          role: msg.role === 'user' ? 'user' : 'model',
+          parts: [{ text: msg.content }]
         });
       }
-
-      contents.push({
-        role: 'user',
-        parts: [{ text: responsePrompt }]
-      });
-
-      const response = await model.generateContent({
-        contents: contents,
-        tools: [{ google_search: {} }]
-      });
-
-      const candidate = response.response.candidates[0];
-      if (!candidate || !candidate.content || !candidate.content.parts || candidate.content.parts.length === 0) {
-        throw new Error('No response from Gemini API');
-      }
-
-      const text = candidate.content.parts[0].text;
-      const groundingMetadata = candidate.groundingMetadata || null;
-
-      parentPort.postMessage({
-        text,
-        groundingMetadata,
-        task: 'response',
-        intent
-      });
-
-    } else {
-      throw new Error(`Unknown task: ${task}`);
     }
+
+    contents.push({ role: 'user', parts: [{ text: prompt }] });
+
+    const response = await model.generateContent({
+      contents,
+      tools: [{ google_search: {} }]
+    });
+
+    const candidate = response.response.candidates?.[0];
+    if (!candidate?.content?.parts?.[0]?.text) {
+      throw new Error('No response from Gemini API');
+    }
+
+    const text = candidate.content.parts[0].text;
+    const groundingMetadata = candidate.groundingMetadata || null;
+
+    parentPort.postMessage({
+      text,
+      groundingMetadata,
+      task,
+      intent
+    });
 
   } catch (error) {
     parentPort.postMessage({
       error: error.message || 'Unknown error in worker thread',
-      task: task || 'unknown'
+      task
     });
   }
 }
 
 processGeminiRequest();
-

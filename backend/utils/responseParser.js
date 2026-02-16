@@ -1,36 +1,51 @@
-import { logError, logDebug } from './logger.js';
+import { logError } from "./logger.js";
 
-/**
- * Parses AI response text into JSON object
- * Handles cases where response may contain extra text around JSON
- * @param {string} text - Raw AI response text
- * @returns {Object} Parsed JSON object
- * @throws {Error} If JSON cannot be parsed
- */
+function cleanJsonString(jsonStr) {
+  let cleaned = jsonStr
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "");
+
+  cleaned = cleaned.replace(/"([^"\\]*(\\.[^"\\]*)*)"/g, (match) => {
+    return match
+      .replace(/\n/g, "\\n")
+      .replace(/\r/g, "\\r")
+      .replace(/\t/g, "\\t")
+      .replace(/[\x00-\x1F\x7F]/g, "");
+  });
+
+  cleaned = cleaned.replace(/,\s*([}\]])/g, "$1");
+  return cleaned.trim();
+}
+
 export function parseAIResponse(text) {
   try {
     return JSON.parse(text);
-  } catch (parseError) {
-    logDebug('Direct JSON parse failed, attempting extraction', { error: parseError.message });
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
+  } catch {}
+
+  try {
+    const cleaned = cleanJsonString(text);
+    return JSON.parse(cleaned);
+  } catch {}
+
+  const jsonMatch = text.match(/\{[\s\S]*\}/);
+  if (jsonMatch) {
+    try {
+      return JSON.parse(jsonMatch[0]);
+    } catch {
       try {
-        return JSON.parse(jsonMatch[0]);
-      } catch (extractError) {
-        logError('Failed to parse extracted JSON', extractError);
-        throw new Error('AI response is not valid JSON');
+        const cleanedExtract = cleanJsonString(jsonMatch[0]);
+        return JSON.parse(cleanedExtract);
+      } catch (error) {
+        logError("Failed to parse JSON", error);
+        throw new Error("AI response is not valid JSON");
       }
     }
-    logError('No JSON found in AI response', null, { textLength: text.length });
-    throw new Error('AI response is not valid JSON');
   }
+
+  logError("No JSON found in response");
+  throw new Error("AI response is not valid JSON");
 }
 
-/**
- * Validates grounding metadata exists
- * @param {Object} groundingMetadata - Grounding metadata from Gemini API
- * @returns {boolean} True if grounding is present
- */
 export function hasValidGrounding(groundingMetadata) {
   return (
     groundingMetadata &&
@@ -38,4 +53,3 @@ export function hasValidGrounding(groundingMetadata) {
     groundingMetadata.groundingChunks.length > 0
   );
 }
-

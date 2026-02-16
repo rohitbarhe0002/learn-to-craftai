@@ -1,17 +1,15 @@
-import dotenv from 'dotenv';
+import dotenv from "dotenv";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
 
-dotenv.config();
+const __dirname = dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: join(__dirname, "..", ".env") });
 
-/**
- * Application configuration
- * Centralizes all environment variables and constants
- */
 export const config = {
-  port: process.env.PORT || 3001,
-  
+  port: parseInt(process.env.PORT, 10) || 3001,
   geminiApiKey: process.env.GEMINI_API_KEY,
-  geminiModel: 'gemini-2.5-flash',
-  
-  dbPath: process.env.DB_PATH || './data/healthchat.db',
+  geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-pro",
+  dbPath: process.env.DB_PATH || "./data/healthchat.db",
+  nodeEnv: process.env.NODE_ENV || "development",
 };
 
